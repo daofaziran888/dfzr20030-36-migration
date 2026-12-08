@@ -26,10 +26,16 @@ export async function listEntries(
 export async function createEntry(
   key: string,
   values: Record<string, string>,
+  requestId?: string,
 ): Promise<ActionResult> {
+  // 登记请求携带幂等标识：回包丢失后用同一标识重发或核对，不会重复建档。
   const response = await request(`/api/${key}`, {
     method: 'POST',
-    body: JSON.stringify({ values }),
+    headers: {
+      'Content-Type': 'application/json',
+      ...(requestId ? { 'Idempotency-Key': requestId } : {}),
+    },
+    body: JSON.stringify({ values, requestId }),
   })
   return await response.json()
 }
@@ -67,4 +73,25 @@ export async function loadOverview(): Promise<OverviewResult> {
   const response = await request('/api/overview')
   if (!response.ok) throw new Error('运营概览读取失败')
   return await response.json()
+}
+
+/** 恢复台账：旧页恢复时使用的资源版本与实际请求，随回执一起上报。 */
+export type RecoveryReport = {
+  from_version: string
+  used_version: string
+  module: string
+  case_no: string
+  request_id: string
+  requests: { method: string; path: string; status: number }[]
+  static_failures: string[]
+  recovered_static_failures: number
+  note?: string
+}
+
+export async function postRecoveryLog(report: RecoveryReport): Promise<void> {
+  const response = await request('/api/ops/recovery-log', {
+    method: 'POST',
+    body: JSON.stringify(report),
+  })
+  if (!response.ok) throw new Error('恢复台账写入失败')
 }

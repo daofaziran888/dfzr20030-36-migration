@@ -1,4 +1,6 @@
 """dfzr20030 交通事故责任辅助研判平台 — 后端业务测试"""
+from uuid import uuid4
+
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
@@ -221,3 +223,53 @@ class TestCRUDModule:
         )
         assert resp.status_code == 200
         assert resp.json()["ok"] is True
+
+class TestRegistrationIdempotency:
+    """登记幂等与版本交接恢复台账测试"""
+
+    def test_same_request_id_deduplicates(self):
+        """同一请求标识重发只建一条记录"""
+        suffix = uuid4().hex[:8]
+        payload = {"values": {"案件编号": f"ACC-IDEM-{suffix}", "发生时间": "2026-12-08 10:00", "发生地点": "幂等测试路口"}, "requestId": f"idem-req-{suffix}"}
+        first = client.post("/api/accident", json=payload)
+        second = client.post("/api/accident", json=payload)
+        assert first.status_code == 200 and second.status_code == 200
+        assert first.json()["deduplicated"] is False
+        assert second.json()["deduplicated"] is True
+        assert first.json()["entry"]["id"] == second.json()["entry"]["id"]
+
+    def test_case_no_natural_dedup(self):
+        """同一案件编号即使请求标识不同也不重复建档"""
+        suffix = uuid4().hex[:8]
+        values = {"案件编号": f"ACC-NAT-{suffix}", "发生时间": "2026-12-08 11:00", "发生地点": "自然键测试路口"}
+        first = client.post("/api/accident", json={"values": values, "requestId": f"nat-req-a-{suffix}"})
+        second = client.post("/api/accident", json={"values": values, "requestId": f"nat-req-b-{suffix}"})
+        assert second.json()["deduplicated"] is True
+        assert first.json()["entry"]["id"] == second.json()["entry"]["id"]
+        query = client.get("/api/accident", params={"案件编号": values["案件编号"]})
+        assert query.json()["total"] == 1
+
+    def test_idempotency_key_header(self):
+        """Idempotency-Key 请求头同样生效"""
+        suffix = uuid4().hex[:8]
+        values = {"案件编号": f"ACC-HDR-{suffix}", "发生时间": "t", "发生地点": "p"}
+        first = client.post("/api/accident", json={"values": values}, headers={"Idempotency-Key": f"hdr-req-{suffix}"})
+        second = client.post("/api/accident", json={"values": values}, headers={"Idempotency-Key": f"hdr-req-{suffix}"})
+        assert second.json()["deduplicated"] is True
+        assert first.json()["entry"]["id"] == second.json()["entry"]["id"]
+
+    def test_recovery_log_roundtrip(self):
+        """恢复台账可写可读"""
+        suffix = uuid4().hex[:8]
+        resp = client.post("/api/ops/recovery-log", json={
+            "from_version": "build-a", "used_version": "build-b",
+            "case_no": f"ACC-LOG-{suffix}", "request_id": f"log-req-{suffix}",
+            "requests": [{"method": "GET", "path": "/api/accident?x=1", "status": 200}],
+            "static_failures": ["/releases/build-a/assets/RecoveryModal-x.js"],
+            "recovered_static_failures": 1,
+        })
+        assert resp.status_code == 200
+        listing = client.get("/api/ops/recovery-log")
+        assert listing.status_code == 200
+        items = listing.json()["items"]
+        assert any(i["case_no"] == f"ACC-LOG-{suffix}" and i["used_version"] == "build-b" for i in items)

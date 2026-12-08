@@ -91,6 +91,9 @@ desktop.ini
 *.db
 *.pid
 *.seed
+# 发布指针与验收报告（运行期产物）
+deploy/current.json
+acceptance/reports/
 
 # BEGIN LOCAL BUILD EXCLUSIONS
 **/.git/**

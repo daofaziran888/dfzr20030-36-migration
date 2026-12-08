@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.triage_feature import router as feature_router
 from app.config import settings
 from app.routers import ROUTERS
+from app.routers.ops import router as ops_router
 from app.store import store
 
 app = FastAPI(title="交通事故责任辅助研判平台", version="1.0.0")
@@ -37,6 +38,7 @@ def overview() -> dict[str, object]:
 
 # 资源路由含 /api/{module}，必须放在 health / overview 之后注册，
 # 否则固定路径会被动态路径抢先匹配。
+app.include_router(ops_router)
 app.include_router(feature_router)
 for module in ROUTERS:
     app.include_router(module.router)

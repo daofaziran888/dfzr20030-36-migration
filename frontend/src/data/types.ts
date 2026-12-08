@@ -31,6 +31,9 @@ export type PageResult = {
 export type ActionResult = {
   ok: boolean
   message: string
+  entry?: EntryRow
+  /** 命中幂等/自然键去重：返回的是此前已保存的实际记录。 */
+  deduplicated?: boolean
 }
 
 export type OverviewResult = {

@@ -19,11 +19,15 @@ class ActionResult(BaseModel):
     ok: bool
     message: str
     entry: dict[str, Any] | None = None
+    # 命中幂等/自然键去重时为 True：返回的是已存在的实际记录，而不是新建。
+    deduplicated: bool = False
 
 
 class EntryPayload(BaseModel):
     values: dict[str, Any] = Field(default_factory=dict)
     remark: str | None = None
+    # 客户端生成的登记请求标识：回包丢失后重发同一标识不会重复建档。
+    request_id: str | None = None
 
 
 class ActionPayload(BaseModel):

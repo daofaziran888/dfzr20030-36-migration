@@ -1,0 +1,13 @@
+{
+  "name": "version-handover-acceptance",
+  "private": true,
+  "version": "1.0.0",
+  "description": "版本交接两轮验收：真实 Chromium 1280×720，报告写入 reports/",
+  "type": "module",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.65.2"
+  }
+}

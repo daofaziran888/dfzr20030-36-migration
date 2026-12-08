@@ -15,6 +15,9 @@ class Store:
         self.path = Path(os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.active = ContextVar("workbench_transaction", default=None)
+        # 登记请求幂等表：(模块, 请求标识) -> 实际记录 id。
+        # 进程内保存即可，回包丢失后的重发会命中这里，不会重复建档。
+        self._idempotency: dict[tuple[str, str], int] = {}
         with closing(self.connect()) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS modules (name TEXT PRIMARY KEY, records TEXT NOT NULL)"
@@ -65,6 +68,13 @@ class Store:
 
     def find(self, module, entry_id):
         return next((row for row in self.rows(module) if row["id"] == entry_id), None)
+
+    def idempotency_lookup(self, module, request_id):
+        """按登记请求标识查已保存的记录 id；未见过该标识返回 None。"""
+        return self._idempotency.get((module, request_id))
+
+    def idempotency_remember(self, module, request_id, entry_id):
+        self._idempotency[(module, request_id)] = entry_id
 
     def overview(self):
         with closing(self.connect()) as db:

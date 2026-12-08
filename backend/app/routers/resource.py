@@ -5,7 +5,7 @@ import csv
 import io
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.schemas import ActionPayload, ActionResult, EntryPayload, PageResult
@@ -83,12 +83,22 @@ def get_entry(module: str, entry_id: int) -> dict[str, Any]:
 
 
 @router.post("/{module}", response_model=ActionResult)
-def create_entry(module: str, payload: EntryPayload) -> ActionResult:
+def create_entry(
+    module: str,
+    payload: EntryPayload,
+    idempotency_key: str | None = Header(default=None),
+) -> ActionResult:
     service = require_service(module)
-    entry, missing = service.create_entry(payload.values)
+    # 请求标识优先取显式 Header，其次取 body 里的 request_id；
+    # 回包丢失后客户端用同一标识重发，命中已保存的实际记录。
+    request_id = (idempotency_key or payload.request_id or "").strip() or None
+    entry, missing, deduplicated = service.create_entry(payload.values, request_id)
     if missing:
         return ActionResult(ok=False, message=f"缺少必填字段：{'、'.join(missing)}")
-    return ActionResult(ok=True, message=f"{service.ENTITY}已登记", entry=entry)
+    message = f"{service.ENTITY}已登记"
+    if deduplicated:
+        message = f"{service.ENTITY}此前已登记，返回实际记录"
+    return ActionResult(ok=True, message=message, entry=entry, deduplicated=deduplicated)
 
 
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)
